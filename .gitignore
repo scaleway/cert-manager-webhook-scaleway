@@ -26,3 +26,6 @@ cert-manager-webhook-scaleway
 *~
 
 tests/kubebuilder/
+
+# Image digests produced by docker-push-arch
+digests/

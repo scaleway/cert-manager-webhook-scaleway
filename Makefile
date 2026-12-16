@@ -1,6 +1,6 @@
 OS ?= $(shell go env GOOS)
 ARCH ?= $(shell go env GOARCH)
-ALL_PLATFORM = linux/amd64,linux/arm/v7,linux/arm64
+ARCHS ?= amd64 arm64
 
 # Image URL to use all building/pushing image targets
 REGISTRY ?= scaleway
@@ -37,8 +37,20 @@ docker-build:
 	@echo "Building cert-manager-webhook-scaleway for $(ARCH)"
 	docker build . --platform=$(OS)/$(ARCH) -f Dockerfile -t $(FULL_IMAGE):$(IMAGE_TAG)-$(ARCH)
 
-docker-buildx-all:
-	@echo "Making release for tag $(IMAGE_TAG)"
-	docker buildx build --platform=$(ALL_PLATFORM) --push -t $(FULL_IMAGE):$(IMAGE_TAG) .
+docker-push-arch:
+	@echo "Building and pushing cert-manager-webhook-scaleway for $(ARCH)"
+	mkdir -p digests
+	docker buildx build . --platform=$(OS)/$(ARCH) \
+		--output type=image,name=$(FULL_IMAGE),push=true,push-by-digest=true,name-canonical=true \
+		--metadata-file digests/$(ARCH).json
+	jq -r '."containerimage.digest"' digests/$(ARCH).json > digests/$(ARCH)
 
-release: docker-buildx-all
+docker-manifest:
+	@echo "Creating manifest $(FULL_IMAGE):$(IMAGE_TAG) from $(foreach arch,$(ARCHS),digests/$(arch))"
+	docker buildx imagetools create -t $(FULL_IMAGE):$(IMAGE_TAG) $(foreach arch,$(ARCHS),$(FULL_IMAGE)@$(shell cat digests/$(arch)))
+
+docker-push-all:
+	@for arch in $(ARCHS); do $(MAKE) docker-push-arch ARCH=$$arch; done
+	$(MAKE) docker-manifest
+
+release: docker-push-all
