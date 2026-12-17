@@ -2,8 +2,8 @@ package dns
 
 import (
 	"context"
-	"os"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/cert-manager/cert-manager/pkg/acme/webhook/apis/acme/v1alpha1"
@@ -158,34 +158,33 @@ func Test_getDomainAPI(t *testing.T) {
 		},
 	}
 
-	for _, test := range testCases {
-		fakeKubernetesClient := fake.NewSimpleClientset()
-		pSolver := &ProviderSolver{
-			client: fakeKubernetesClient,
-		}
+	for i, test := range testCases {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			fakeKubernetesClient := fake.NewSimpleClientset()
+			pSolver := &ProviderSolver{
+				client: fakeKubernetesClient,
+			}
 
-		if test.secret != nil {
-			_, err := pSolver.client.CoreV1().Secrets(test.ch.ResourceNamespace).Create(context.Background(), test.secret, metav1.CreateOptions{})
+			if test.secret != nil {
+				_, err := pSolver.client.CoreV1().Secrets(test.ch.ResourceNamespace).Create(context.Background(), test.secret, metav1.CreateOptions{})
+				if err != nil {
+					t.Errorf("failed to create kubernetes secret")
+				}
+			}
+			for k, v := range test.env {
+				t.Setenv(k, v)
+			}
+			_, err := pSolver.getDomainAPI(test.ch)
 			if err != nil {
-				t.Errorf("failed to create kubernetes secret")
+				if !test.shouldErr {
+					t.Errorf("got error %v where no error was expected", err)
+				}
+				if err.Error() != test.errMessage {
+					t.Errorf("expected error %s, got %s", test.errMessage, err.Error())
+				}
+			} else if test.shouldErr {
+				t.Errorf("didn't get an error where an error was expected with message %s", test.errMessage)
 			}
-		}
-		for k, v := range test.env {
-			os.Setenv(k, v)
-		}
-		_, err := pSolver.getDomainAPI(test.ch)
-		if err != nil {
-			if !test.shouldErr {
-				t.Errorf("got error %v where no error was expected", err)
-			}
-			if err.Error() != test.errMessage {
-				t.Errorf("expected error %s, got %s", test.errMessage, err.Error())
-			}
-		} else if test.shouldErr {
-			t.Errorf("didn't get an error where an error was expected with message %s", test.errMessage)
-		}
-		for k := range test.env {
-			os.Unsetenv(k)
-		}
+		})
 	}
 }
